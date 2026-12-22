@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZetuPay M-Pesa Agent System</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body { max-width: 900px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+    h1 { color: #1a1a1a; }
+    .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card h2 { margin-top: 0; font-size: 1.2rem; }
+    label { display: block; margin: 10px 0 4px; font-weight: 500; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 1rem; }
+    button { background: #0a7c42; color: white; border: none; padding: 12px 24px; border-radius: 4px; font-size: 1rem; cursor: pointer; margin-top: 12px; }
+    button:hover { background: #08633a; }
+    button:disabled { background: #999; cursor: not-allowed; }
+    .result { margin-top: 12px; padding: 10px; border-radius: 4px; font-size: 0.9rem; }
+    .success { background: #e6f4ea; color: #0a7c42; }
+    .error { background: #fce8e8; color: #c00; }
+    .agent-list { margin-top: 10px; }
+    .agent-item { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+  <h1>ZetuPay M-Pesa Agent System</h1>
+
+  <!-- Agent Management -->
+  <div class="card">
+    <h2>Agent Numbers</h2>
+    <div>
+      <label>Agent Name</label>
+      <input id="agentName" placeholder="e.g., Kasarani Agent">
+      <label>Agent Number (M-Pesa)</label>
+      <input id="agentNumber" placeholder="e.g., 5123456">
+      <label>ZetuPay Channel ID (optional)</label>
+      <input id="channelId" placeholder="e.g., 1001">
+      <button onclick="addAgent()">Add Agent</button>
+    </div>
+    <div id="agentList" class="agent-list"></div>
+  </div>
+
+  <!-- Deposit -->
+  <div class="card">
+    <h2>Deposit (STK Push)</h2>
+    <label>Phone Number</label>
+    <input id="depositPhone" placeholder="Enter M-Pesa phone number, e.g., 0712345678">
+    <label>Amount (KES)</label>
+    <input id="depositAmount" type="number" placeholder="e.g., 100" min="1">
+    <label>Agent (optional)</label>
+    <select id="depositAgent"><option value="">-- Default channel --</option></select>
+    <button onclick="deposit()">Send STK Push</button>
+    <div id="depositResult" class="result" style="display:none;"></div>
+  </div>
+
+  <!-- Withdraw -->
+  <div class="card">
+    <h2>Withdraw (B2C Payout)</h2>
+    <label>Phone Number</label>
+    <input id="withdrawPhone" placeholder="Enter receiving phone number, e.g., 0712345678">
+    <label>Amount (KES)</label>
+    <input id="withdrawAmount" type="number" placeholder="e.g., 500" min="10">
+    <button onclick="withdraw()">Send Payout</button>
+    <div id="withdrawResult" class="result" style="display:none;"></div>
+  </div>
+
+  <script>
+    async function loadAgents() {
+      const res = await fetch('/api/agents');
+      const data = await res.json();
+      const list = document.getElementById('agentList');
+      const select = document.getElementById('depositAgent');
+      list.innerHTML = '';
+      select.innerHTML = '<option value="">-- Default channel --</option>';
+      if (data.success) {
+        data.data.forEach(a => {
+          list.innerHTML += `<div class="agent-item"><span>${a.agent_name} — ${a.agent_number}</span><span>ID: ${a.id}</span></div>`;
+          select.innerHTML += `<option value="${a.id}">${a.agent_name} (${a.agent_number})</option>`;
+        });
+      }
+    }
+
+    async function addAgent() {
+      const name = document.getElementById('agentName').value;
+      const number = document.getElementById('agentNumber').value;
+      const channel = document.getElementById('channelId').value;
+      if (!name || !number) return alert('Name and number required');
+      const res = await fetch('/api/agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_name: name, agent_number: number, zetupay_channel_id: channel || null })
+      });
+      const data = await res.json();
+      if (data.success) { loadAgents(); alert('Agent added'); }
+      else alert(data.message);
+    }
+
+    async function deposit() {
+      const phone = document.getElementById('depositPhone').value;
+      const amount = document.getElementById('depositAmount').value;
+      const agentId = document.getElementById('depositAgent').value;
+      const result = document.getElementById('depositResult');
+      result.style.display = 'block';
+      result.className = 'result';
+      result.textContent = 'Sending...';
+      const res = await fetch('/api/deposit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phone, amount: parseInt(amount), agent_id: agentId || null })
+      });
+      const data = await res.json();
+      if (data.success) {
+        result.className = 'result success';
+        result.textContent = `STK Push sent. Reference: ${data.data.reference}`;
+      } else {
+        result.className = 'result error';
+        result.textContent = data.message || 'Failed';
+      }
+    }
+
+    async function withdraw() {
+      const phone = document.getElementById('withdrawPhone').value;
+      const amount = document.getElementById('withdrawAmount').value;
+      const result = document.getElementById('withdrawResult');
+      result.style.display = 'block';
+      result.className = 'result';
+      result.textContent = 'Sending...';
+      const res = await fetch('/api/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phone, amount: parseInt(amount) })
+      });
+      const data = await res.json();
+      if (data.success) {
+        result.className = 'result success';
+        result.textContent = `Withdrawal initiated. Reference: ${data.data.reference}`;
+      } else {
+        result.className = 'result error';
+        result.textContent = data.message || 'Failed';
+      }
+    }
+
+    loadAgents();
+  </script>
+</body>
+</html>
